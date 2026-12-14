@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEONTOOLS</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="hub.css" />
+  <script type="module" src="hub.js" defer></script>
+</head>
+<body>
+  <div class="frame panel textured brackets">
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <img src="assets/icon_128.png" class="logo" alt="" data-tauri-drag-region onerror="this.style.display='none'" />
+        <div class="wordmark" data-tauri-drag-region>NEON<span>TOOLS</span></div>
+        <span class="tag" data-tauri-drag-region>LAUNCHER</span>
+      </div>
+      <div class="title-mid" data-tauri-drag-region>
+        <span id="checked" class="checked mono" data-tauri-drag-region></span>
+      </div>
+      <div class="title-actions">
+        <button id="refresh" class="btn pad" title="Look for new releases on GitHub">⟳ Check for updates</button>
+        <div class="win-btns">
+          <button id="w-min" class="x" title="Minimise">–</button>
+          <button id="w-max" class="x" title="Maximise">▢</button>
+          <button id="w-close" class="x close" title="Close NEONTOOLS (your apps keep running)">✕</button>
+        </div>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="apps" class="on">Apps</button>
+      <button data-tab="arrange">Arrange</button>
+    </nav>
+
+    <main class="views">
+      <!-- APPS -->
+      <section id="v-apps" class="view on">
+        <div id="cards" class="cards"></div>
+        <footer class="foot">
+          <div class="row">
+            <button id="install-all" class="btn pad primary hidden">Install all</button>
+            <button id="update-all" class="btn pad hidden">Update all</button>
+          </div>
+          <div class="grow foot-note dim small">Installs and updates run silently inside NEONTOOLS. Uninstalling keeps each app's own data (notes, settings, history).</div>
+          <label class="switch-row small" title="The silent installers add a desktop shortcut; NEONTOOLS removes it unless this is on">
+            <span class="switch"><input type="checkbox" id="desktop-links" /><i></i></span> Desktop shortcuts
+          </label>
+        </footer>
+      </section>
+
+      <!-- ARRANGE -->
+      <section id="v-arrange" class="view">
+        <div class="arrange">
+          <div class="box screen-card">
+            <div class="sec-head"><span class="tag">SCREEN</span><span class="dim small" id="screen-sub">Live view of the Neon apps on this screen</span></div>
+            <div id="screen" class="screen"><div id="screen-area" class="screen-area"></div></div>
+            <div class="legend small dim">
+              <span><i class="lg k-corner"></i>Corner stack</span>
+              <span><i class="lg k-edge"></i>Edge panel</span>
+              <span><i class="lg k-window"></i>Big window</span>
+              <span><i class="lg k-free"></i>Free for big windows</span>
+            </div>
+          </div>
+
+          <div class="controls">
+            <div class="box ctl">
+              <div class="sec-head"><span class="tag">PANELS</span><span class="dim small">Where the small apps sit</span></div>
+              <div class="ctl-row">
+                <div class="ctl-lbl">Bottom-right stack<small>Above the taskbar. The first one is at the bottom.</small></div>
+                <div id="stack" class="stack"></div>
+              </div>
+              <div class="ctl-row">
+                <div class="ctl-lbl">NEONCAP</div>
+                <div class="seg" id="cap-side"><button data-v="corner">Corner stack</button><button data-v="left">Left edge</button></div>
+              </div>
+              <div class="ctl-row">
+                <div class="ctl-lbl">NEONCLIPBOARD</div>
+                <div class="seg" id="clip-anchor"><button data-v="right">Right</button><button data-v="left">Left</button><button data-v="top">Top</button><button data-v="bottom">Bottom</button><button data-v="float">Free</button></div>
+              </div>
+              <div class="ctl-row end">
+                <span id="panels-msg" class="dim small grow"></span>
+                <button id="panels-apply" class="btn pad primary" disabled>Apply</button>
+              </div>
+            </div>
+
+            <div class="box ctl">
+              <div class="sec-head"><span class="tag">WINDOWS</span><span class="dim small">Big windows always keep clear of the panels</span></div>
+              <div id="wins" class="wins"></div>
+              <div class="ctl-row end">
+                <span id="wins-msg" class="dim small grow"></span>
+                <button id="tile" class="btn pad" title="Put every open big window side by side in the free space">▥ Side by side</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="toast" class="toast"></div>
+</body>
+</html>

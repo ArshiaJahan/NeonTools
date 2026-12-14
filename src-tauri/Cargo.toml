@@ -1,0 +1,35 @@
+[package]
+name = "neontools"
+version = "1.0.0"
+description = "NEONTOOLS - installs, updates and arranges the Neon apps"
+authors = ["NeonTools contributors"]
+license = "GPL-3.0-or-later"
+edition = "2024"
+
+[lib]
+name = "neontools_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "7.0.0"
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+ureq = { version = "2", features = ["json"] }
+sha2 = "0.10"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+[target."cfg(windows)".dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

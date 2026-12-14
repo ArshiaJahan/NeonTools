@@ -1,0 +1,140 @@
+/* NEONCAP — techno / industrial neon theme */
+:root {
+  --cyan: #00f0ff;
+  --cyan-dim: #00a9b4;
+  --cyan-glow: rgba(0, 240, 255, 0.55);
+  --magenta: #ff2bd6;
+  --magenta-glow: rgba(255, 43, 214, 0.6);
+  --amber: #ffb020;
+  --steel-0: #07090c;
+  --steel-1: #0e1217;
+  --steel-2: #161c23;
+  --steel-3: #222a33;
+  --steel-4: #36414d;
+  --text: #d8f6ff;
+  --text-dim: #7d97a3;
+  --font-ui: "Bahnschrift", "DIN Alternate", "Eurostile", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", monospace;
+  --radius: 6px;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+
+/* Industrial panel: gunmetal gradient + faint scanlines + optional texture */
+.panel {
+  position: relative;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, var(--steel-2) 0%, var(--steel-1) 55%, var(--steel-0) 100%);
+  border: 1px solid var(--cyan);
+  border-radius: var(--radius);
+  box-shadow:
+    0 0 0 1px rgba(0, 240, 255, 0.15) inset,
+    0 0 14px var(--cyan-glow),
+    0 0 2px var(--cyan) inset;
+}
+.panel.textured {
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, rgba(22,28,35,0.82), rgba(7,9,12,0.92)),
+    url("assets/panel_texture.png") center / cover;
+}
+
+/* Corner brackets (industrial HUD feel) */
+.brackets::before, .brackets::after {
+  content: "";
+  position: absolute;
+  width: 10px; height: 10px;
+  border: 2px solid var(--cyan);
+  filter: drop-shadow(0 0 3px var(--cyan));
+  pointer-events: none;
+}
+.brackets::before { top: -3px; left: -3px; border-right: none; border-bottom: none; }
+.brackets::after  { bottom: -3px; right: -3px; border-left: none; border-top: none; }
+
+.label {
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.divider {
+  height: 1px;
+  margin: 6px 8px;
+  background: linear-gradient(90deg, transparent, var(--cyan-dim), transparent);
+  opacity: 0.6;
+}
+
+/* Generic neon button */
+.btn {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  background: linear-gradient(180deg, var(--steel-3), var(--steel-2));
+  color: var(--cyan);
+  border: 1px solid var(--steel-4);
+  border-radius: 5px;
+  font-family: var(--font-ui);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color .12s, box-shadow .12s, color .12s, transform .06s;
+}
+.btn svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.btn:hover:not(:disabled) {
+  border-color: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan-glow), 0 0 1px var(--cyan) inset;
+  color: #fff;
+}
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: 0.35; cursor: default; }
+.btn.on {
+  border-color: var(--cyan);
+  color: var(--steel-0);
+  background: linear-gradient(180deg, #5ff8ff, var(--cyan));
+  box-shadow: 0 0 10px var(--cyan-glow);
+}
+.btn.on svg { stroke: var(--steel-0); }
+.btn.magenta { color: var(--magenta); }
+.btn.magenta:hover:not(:disabled) { border-color: var(--magenta); box-shadow: 0 0 10px var(--magenta-glow); color: #fff; }
+
+.primary {
+  background: linear-gradient(180deg, #5ff8ff, var(--cyan));
+  color: var(--steel-0);
+  border-color: var(--cyan);
+  font-weight: 600;
+}
+.primary:hover:not(:disabled) { color: var(--steel-0); box-shadow: 0 0 14px var(--cyan-glow); }
+
+.mono { font-family: var(--font-mono); }
+
+select, input[type="number"], input[type="text"] {
+  background: var(--steel-0);
+  color: var(--text);
+  border: 1px solid var(--steel-4);
+  border-radius: 4px;
+  padding: 5px 7px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  outline: none;
+}
+select:focus, input:focus { border-color: var(--cyan); box-shadow: 0 0 6px var(--cyan-glow); }
+
+@keyframes pulse-mag {
+  0%, 100% { box-shadow: 0 0 6px var(--magenta-glow), 0 0 0 1px var(--magenta) inset; }
+  50% { box-shadow: 0 0 20px var(--magenta), 0 0 0 1px var(--magenta) inset; }
+}
+@keyframes blink { 50% { opacity: 0.25; } }

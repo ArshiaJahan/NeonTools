@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ArshiaJahan/NeonTools/schemas/neontools-plugin.schema.json",
+  "title": "NeonTools app manifest (neontools.json)",
+  "description": "Sits at the root of every Neon app repo and describes the app to NEONTOOLS.",
+  "type": "object",
+  "required": ["manifestVersion", "id", "name", "version", "repo", "kind", "launch"],
+  "properties": {
+    "manifestVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "Also the app's NeonDock id" },
+    "name": { "type": "string", "description": "Product name: install folder, uninstall key and sign-in entry name" },
+    "tagline": { "type": "string" },
+    "version": { "type": "string" },
+    "repo": { "type": "string", "pattern": "^[^/]+/[^/]+$", "description": "GitHub owner/name; releases come from /releases/latest" },
+    "icon": { "type": "string", "description": "Path in the repo" },
+    "kind": { "enum": ["sidebar", "window"] },
+    "dock": { "enum": ["right", "left", "top", "bottom", "corner"] },
+    "background": { "type": "boolean", "description": "Keeps running in the tray" },
+    "launch": {
+      "type": "object",
+      "properties": {
+        "windows": { "$ref": "#/$defs/target" },
+        "macos": { "$ref": "#/$defs/target" }
+      }
+    },
+    "cli": { "type": "object" },
+    "integrates": { "type": "array", "items": { "type": "string" } },
+    "permissions": { "type": "array", "items": { "type": "string" } },
+    "license": { "type": "string" }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "required": ["asset", "installer"],
+      "properties": {
+        "asset": { "type": "string", "description": "Release asset name; {version} is replaced" },
+        "installer": { "enum": ["nsis", "dmg"] },
+        "exe": { "type": "string" },
+        "app": { "type": "string" }
+      }
+    }
+  }
+}
