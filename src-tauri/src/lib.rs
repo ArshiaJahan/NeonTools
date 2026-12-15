@@ -135,6 +135,9 @@ struct Status {
     stack: Vec<String>,
     cap_right: bool,
     clip_anchor: String,
+    /// The hub's wording and its controls differ per platform: Windows has a startup
+    /// folder and desktop shortcuts, macOS has login items and neither.
+    mac: bool,
 }
 
 fn needs_update(_app: &App, inst: &system::Installed, rel: &Release, rec: Option<&Record>) -> bool {
@@ -190,6 +193,7 @@ fn status() -> Status {
         stack: h.prefs.stack.clone(),
         cap_right: system::neoncap_right(),
         clip_anchor: system::clipboard_anchor(),
+        mac: cfg!(target_os = "macos"),
     }
 }
 

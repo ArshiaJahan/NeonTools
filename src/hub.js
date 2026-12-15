@@ -22,6 +22,13 @@ function ago(t) {
   if (s < 86400) return Math.round(s / 3600) + " h ago";
   return Math.round(s / 86400) + " d ago";
 }
+// Windows starts apps from a Run key and calls it "startup"; macOS uses a login item and
+// calls it "Open at Login" in System Settings. Same switch, different words for it.
+const onMac = () => !!(st && st.mac);
+const startupLabel = () => (onMac() ? "Open at login" : "Start with Windows");
+const startupHint = (inst) => (inst ? (onMac() ? "Open it when you log in" : "Start it when you sign in to Windows") : "Install it first");
+const startupToast = (on) => (onMac() ? (on ? "will open at login" : "won't open at login") : on ? "will start with Windows" : "won't start with Windows");
+
 let toastT;
 function toast(msg, bad = false) {
   const t = $("toast");
@@ -50,6 +57,9 @@ function renderHeader() {
     : `${n} of ${st.apps.length} installed${up ? ` · ${up} update${up > 1 ? "s" : ""} ready` : ""}${st.checked ? ` · checked ${ago(st.checked)}` : ""}`;
   $("refresh").disabled = st.checking;
   $("desktop-links").checked = st.desktop_links;
+  // macOS puts nothing on the desktop, so the installer never makes a shortcut there and
+  // this switch would save a preference that never does anything.
+  $("desktop-links").closest("label").classList.toggle("hidden", onMac());
   const missing = st.apps.filter((a) => !a.installed && a.latest && !a.busy);
   const updates = st.apps.filter((a) => a.update && !a.busy);
   $("install-all").classList.toggle("hidden", missing.length < 2);
@@ -104,7 +114,7 @@ function cardHtml(a) {
       if (a.running) acts += `<button class="btn sm" data-act="close" title="Quit the app">Close</button>`;
       acts += `<button class="btn sm danger ${armed[a.id] ? "armed" : ""}" data-act="uninstall">${armed[a.id] ? "Confirm?" : "Uninstall"}</button>`;
     }
-    acts += `<label class="switch-row" title="${inst ? "Start it when you sign in to Windows" : "Install it first"}"><span class="switch"><input type="checkbox" data-act="startup" ${a.startup ? "checked" : ""} ${inst ? "" : "disabled"} /><i></i></span>Start with Windows</label>`;
+    acts += `<label class="switch-row" title="${esc(startupHint(inst))}"><span class="switch"><input type="checkbox" data-act="startup" ${a.startup ? "checked" : ""} ${inst ? "" : "disabled"} /><i></i></span>${esc(startupLabel())}</label>`;
   }
   const chips = [];
   if (a.running) chips.push(`<span class="chip k-green"><span class="dot k-green"></span> ${a.visible ? "running" : "in tray"}</span>`);
@@ -165,7 +175,7 @@ $("cards").addEventListener("change", async (e) => {
   const id = i.closest(".card").dataset.id;
   try {
     await invoke("set_startup", { id, on: i.checked });
-    toast(`${app(id).name} ${i.checked ? "will start" : "won't start"} with Windows`);
+    toast(`${app(id).name} ${startupToast(i.checked)}`);
   } catch (err) {
     toast(String(err), true);
   }
