@@ -2000,6 +2000,7 @@ dependencies = [
 name = "neontools"
 version = "1.0.0"
 dependencies = [
+ "core-foundation",
  "dirs",
  "serde",
  "serde_json",

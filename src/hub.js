@@ -7,6 +7,7 @@ let st = null;            // last status from Rust
 const armed = {};         // id -> timeout for "confirm uninstall"
 let draft = null;         // arrange › panels being edited
 let layout = null;
+let canArrange = true;   // macOS Accessibility permission (always true elsewhere)
 
 // ───────────── helpers ─────────────
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -232,6 +233,8 @@ async function renderArrange() {
   if (!st) return;
   if (!draft) draft = freshDraft();
   layout = await invoke("get_layout");
+  // macOS won't let one app move another's windows without this; elsewhere it is always true.
+  canArrange = await invoke("arrange_allowed");
   renderScreen();
   renderPanels();
   renderWins();
@@ -345,16 +348,28 @@ function renderWins() {
         : `<button class="btn sm" data-open="1">▸ Open</button>`}
     </div>`;
   }).join("");
-  $("wins").innerHTML = rows || `<div class="w-empty">Install NEONTASKS, NEONWORKSPACE or NEONDISK to arrange big windows.</div>`;
+  const gate = canArrange
+    ? ""
+    : `<div class="w-gate"><span class="grow">NEONTOOLS needs Accessibility permission to move other apps’ windows.</span><button class="btn sm" data-grant="1">Grant…</button></div>`;
+  $("wins").innerHTML = gate + (rows || `<div class="w-empty">Install NEONTASKS, NEONWORKSPACE or NEONDISK to arrange big windows.</div>`);
   const openN = BIG.filter((id) => layout?.entries.find((x) => x.app === id && x.visible)).length;
-  $("tile").disabled = openN < 2;
+  $("tile").disabled = openN < 2 || !canArrange;
   $("tile").title = openN < 2 ? "Open two or more big windows first" : "Put every open big window side by side in the free space";
 }
 
 $("wins").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  const id = b.closest(".w-item").dataset.id;
+  if (b.dataset.grant) {
+    await invoke("request_arrange_permission");
+    // The prompt is answered in System Settings, so poll briefly rather than asking once.
+    for (let i = 0; i < 20 && !(await invoke("arrange_allowed")); i++) await new Promise((r) => setTimeout(r, 1000));
+    renderArrange();
+    return;
+  }
+  const item = b.closest(".w-item");
+  if (!item) return;
+  const id = item.dataset.id;
   try {
     if (b.dataset.open) await invoke("open_app", { id });
     else await invoke("arrange_windows", { mode: b.dataset.mode, ids: [id] });

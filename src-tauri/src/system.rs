@@ -524,9 +524,10 @@ pub fn pid_alive(_pid: u32) -> bool {
 }
 
 /// Move the main (largest visible, unowned) top-level window of `pid` to `r` = [x, y, w, h]
-/// (physical px), restoring it first if it's maximized or minimized.
+/// (physical px), restoring it first if it's maximized or minimized. `scale` is the display's
+/// points-per-pixel, which Windows does not need: its API already speaks physical pixels.
 #[cfg(windows)]
-pub fn move_window(pid: u32, r: [i32; 4]) -> Result<(), String> {
+pub fn move_window(pid: u32, r: [i32; 4], _scale: f64) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     struct Find {
@@ -564,17 +565,14 @@ pub fn move_window(pid: u32, r: [i32; 4]) -> Result<(), String> {
     }
     Ok(())
 }
-/// Not yet on macOS. There is no public equivalent of SetWindowPos: moving another app's window
-/// means the Accessibility API (AXUIElement) and the Accessibility permission that goes with it,
-/// which is a prompt and a trust entry this app does not ask for yet. Docked panels still place
-/// themselves, so only the big windows are left where they are.
+/// macOS has no SetWindowPos; see axwin for what stands in for it and why it needs permission.
 #[cfg(target_os = "macos")]
-pub fn move_window(_pid: u32, _r: [i32; 4]) -> Result<(), String> {
-    Err("arranging big windows isn't supported on macOS yet".into())
+pub fn move_window(pid: u32, r: [i32; 4], scale: f64) -> Result<(), String> {
+    crate::axwin::move_window(pid, r, scale)
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-pub fn move_window(_pid: u32, _r: [i32; 4]) -> Result<(), String> {
+pub fn move_window(_pid: u32, _r: [i32; 4], _scale: f64) -> Result<(), String> {
     Err("Windows only".into())
 }
 

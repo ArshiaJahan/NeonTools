@@ -9,6 +9,8 @@
 //!   a running panel to apply them; the bottom-right stack order is the order they start in. Big
 //!   windows are moved directly, inside the space the docked panels leave free.
 
+#[cfg(target_os = "macos")]
+mod axwin;
 mod catalog;
 mod github;
 mod neondock;
@@ -476,8 +478,10 @@ fn arrange(h: &AppHandle, mode: &str, ids: Vec<String>) -> Result<usize, String>
     let mut targets = targets;
     targets.sort_by_key(|e| APPS.iter().position(|a| a.id == e.app).unwrap_or(99));
     let rects = tiles(mode, targets.len(), l.free);
+    // The rects are physical pixels, which is what Windows wants; macOS needs points.
+    let scale = h.get_webview_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
     for (e, r) in targets.iter().zip(rects) {
-        system::move_window(e.pid, r)?;
+        system::move_window(e.pid, r, scale)?;
     }
     Ok(targets.len())
 }
@@ -547,6 +551,34 @@ fn set_panels(app: AppHandle, panels: Panels) -> Result<Vec<String>, String> {
 #[tauri::command(async)]
 fn arrange_windows(app: AppHandle, mode: String, ids: Vec<String>) -> Result<usize, String> {
     arrange(&app, &mode, ids)
+}
+
+/// Whether the hub may move other apps' windows. Only macOS gates this, behind the
+/// Accessibility permission; elsewhere there is nothing to grant and the UI shows nothing.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+fn arrange_allowed() -> bool {
+    axwin::trusted()
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command(async)]
+fn arrange_allowed() -> bool {
+    true
+}
+
+/// Show the system's Accessibility prompt. The user answers it in System Settings in their
+/// own time and macOS returns immediately, so the UI re-checks rather than believing this.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+fn request_arrange_permission() -> bool {
+    axwin::request_trust()
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command(async)]
+fn request_arrange_permission() -> bool {
+    true
 }
 
 #[tauri::command(async)]
@@ -663,6 +695,8 @@ pub fn run() {
             get_layout,
             set_panels,
             arrange_windows,
+            arrange_allowed,
+            request_arrange_permission,
             open_url,
             toggle_max,
             quit
