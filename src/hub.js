@@ -259,62 +259,75 @@ function renderScreen() {
   $("screen-sub").textContent = n ? `${n} Neon app${n > 1 ? "s" : ""} on this screen` : "No other Neon apps are open on this screen";
 }
 
+function runChip(id) {
+  const a = app(id);
+  if (!a?.installed) return `<span class="chip k-grey">not installed</span>`;
+  if (!a.running) return `<span class="chip k-grey">not running</span>`;
+  return `<span class="chip k-green"><span class="dot k-green"></span> ${a.visible ? "running" : "in tray"}</span>`;
+}
+
 function renderPanels() {
-  const capCorner = draft.cap_right;
+  if (applying) return;
   const items = draft.stack.map((id, i) => {
     const a = app(id);
-    const off = (id === "neoncap" && !capCorner) || !a?.installed;
-    const pos = i === 0 ? "BOTTOM" : i === draft.stack.length - 1 ? "TOP" : "";
-    return `<div class="st-item ${off ? "off" : ""}" data-id="${id}">
-      <img src="${icon(id)}" alt="" /> ${esc(a?.name || id)}
-      <span class="pos">${off ? (a?.installed ? "ON THE LEFT EDGE" : "NOT INSTALLED") : pos}</span>
+    const off = id === "neoncap" && !draft.cap_right;
+    const pos = off ? "LEFT EDGE" : i === 0 ? "BOTTOM" : i === draft.stack.length - 1 ? "TOP" : "";
+    return `<div class="st-item ${off || !a?.installed ? "off" : ""}" data-id="${id}">
+      <img src="${icon(id)}" alt="" /> ${esc(a?.name || id)} ${runChip(id)}
+      <span class="pos">${pos}</span>
       <button class="x" data-mv="1" title="Move up" ${i === draft.stack.length - 1 ? "disabled" : ""}>▲</button>
       <button class="x" data-mv="-1" title="Move down" ${i === 0 ? "disabled" : ""}>▼</button>
     </div>`;
   });
   $("stack").innerHTML = items.join("");
+  $("cap-lbl").innerHTML = `NEONCAP ${runChip("neoncap")}`;
+  $("clip-lbl").innerHTML = `NEONCLIPBOARD ${runChip("neonclipboard")}`;
   for (const b of $("cap-side").querySelectorAll("button")) b.classList.toggle("on", (b.dataset.v === "corner") === draft.cap_right);
   for (const b of $("clip-anchor").querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === draft.clip_anchor);
-  const dirty = !same(draft, freshDraft());
-  $("panels-apply").disabled = !dirty;
-  const running = ["neoncap", "neonremember", "neonclipboard"].filter((id) => app(id)?.running).map((id) => app(id).name);
-  $("panels-msg").textContent = dirty ? (running.length ? `Running panels restart to move (${running.join(", ")}).` : "Takes effect the next time they open.") : "";
+}
+
+// every change applies at once: running panels move live, the rest open in the new spot next time
+let applying = false;
+async function applyNow() {
+  if (same(draft, freshDraft())) return renderPanels();
+  applying = true;
+  $("panels-msg").textContent = "Moving…";
+  try {
+    const done = await invoke("set_panels", { panels: draft });
+    $("panels-msg").textContent = done.length ? done.join(" · ") : "Saved. The panels open there next time.";
+  } catch (err) {
+    toast(String(err), true);
+  }
+  applying = false;
+  st = await invoke("get_status");
+  draft = freshDraft();
+  renderArrange();
 }
 
 $("stack").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mv]");
-  if (!b) return;
+  if (!b || applying) return;
   const id = b.closest(".st-item").dataset.id;
   const i = draft.stack.indexOf(id);
   const j = i + +b.dataset.mv;
   if (j < 0 || j >= draft.stack.length) return;
   [draft.stack[i], draft.stack[j]] = [draft.stack[j], draft.stack[i]];
   renderPanels();
+  applyNow();
 });
 $("cap-side").onclick = (e) => {
   const b = e.target.closest("button");
-  if (!b) return;
+  if (!b || applying) return;
   draft.cap_right = b.dataset.v === "corner";
   renderPanels();
+  applyNow();
 };
 $("clip-anchor").onclick = (e) => {
   const b = e.target.closest("button");
-  if (!b) return;
+  if (!b || applying) return;
   draft.clip_anchor = b.dataset.v;
   renderPanels();
-};
-$("panels-apply").onclick = async () => {
-  $("panels-apply").disabled = true;
-  $("panels-msg").textContent = "Applying…";
-  try {
-    const restarted = await invoke("set_panels", { panels: draft });
-    toast(restarted.length ? `Moved: ${restarted.join(", ")}` : "Saved. The panels use it the next time they open.");
-  } catch (err) {
-    toast(String(err), true);
-  }
-  st = await invoke("get_status");
-  draft = freshDraft();
-  renderArrange();
+  applyNow();
 };
 
 const BIG = ["neontasks", "neonworkspace", "neondisk"];
@@ -372,6 +385,7 @@ setInterval(async () => {
   renderCards();
   if ($("v-arrange").classList.contains("on")) {
     layout = await invoke("get_layout");
+    if (!applying) draft = freshDraft();
     renderScreen();
     renderWins();
     renderPanels();

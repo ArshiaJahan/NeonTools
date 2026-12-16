@@ -14,6 +14,10 @@
 //!   docked panels reserve, "maximize" fills only the free area, and they snap to other Neon windows.
 //! * **Float** windows (NEONCLIPBOARD set to move freely) only snap.
 //!
+//! * **Live commands**: NEONTOOLS can drop `<app>.cmd` (JSON) into the dock folder. The app picks it
+//!   up on its next tick, deletes it, applies `started` (its place in the corner stack: lower = nearer
+//!   the bottom), hands `set` to its `on_command` handler, then re-places itself. No restart needed.
+//!
 //! All coordinates are physical pixels.
 #![allow(dead_code)]
 
@@ -97,6 +101,13 @@ struct State {
 fn st() -> &'static Mutex<Option<State>> {
     static S: OnceLock<Mutex<Option<State>>> = OnceLock::new();
     S.get_or_init(|| Mutex::new(None))
+}
+
+static ON_COMMAND: OnceLock<fn(&AppHandle, &serde_json::Value)> = OnceLock::new();
+
+/// Handle live commands from NEONTOOLS: `f` gets the command's `set` object (app-specific keys).
+pub fn on_command(f: fn(&AppHandle, &serde_json::Value)) {
+    let _ = ON_COMMAND.set(f);
 }
 
 fn now_ms() -> u64 {
@@ -320,6 +331,30 @@ fn place(w: &WebviewWindow, r: [i32; 4]) {
     }
 }
 
+/// Move and size a panel to `r`, kept fully inside `work`, setting the position before the size
+/// and checking the result: moving between monitors with different scaling can make Windows
+/// resize the window after the move, which would leave part of it off-screen.
+pub fn put(w: &WebviewWindow, r: [i32; 4], work: [i32; 4]) {
+    let mut r = r;
+    r[2] = r[2].clamp(1, work[2].max(1));
+    r[3] = r[3].clamp(1, work[3].max(1));
+    r[0] = r[0].clamp(work[0], work[0] + work[2] - r[2]);
+    r[1] = r[1].clamp(work[1], work[1] + work[3] - r[3]);
+    for _ in 0..3 {
+        let pos_ok = w.outer_position().ok() == Some(PhysicalPosition::new(r[0], r[1]));
+        let size_ok = w.outer_size().ok() == Some(PhysicalSize::new(r[2] as u32, r[3] as u32));
+        if pos_ok && size_ok {
+            return;
+        }
+        if !pos_ok {
+            let _ = w.set_position(PhysicalPosition::new(r[0], r[1]));
+        }
+        if !size_ok {
+            let _ = w.set_size(PhysicalSize::new(r[2] as u32, r[3] as u32));
+        }
+    }
+}
+
 /// Keep a big window out of the docked panels' space (it moves first, then shrinks if it must).
 pub fn fit(w: &WebviewWindow) {
     if w.is_minimized().unwrap_or(false) || !w.is_visible().unwrap_or(false) {
@@ -472,6 +507,26 @@ fn tick(app: &AppHandle) {
     let Some((id, label, kind, edge, popup, started)) = st().lock().unwrap().as_ref().map(|s| (s.app, s.label, s.kind, s.edge, s.popup, s.started)) else { return };
     let Some(w) = app.get_webview_window(label) else { return };
 
+    // 0. a live command from NEONTOOLS?
+    let cmd_path = dir().join(format!("{id}.cmd"));
+    if let Ok(text) = std::fs::read_to_string(&cmd_path) {
+        let _ = std::fs::remove_file(&cmd_path);
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+            if let (Some(n), Some(s)) = (v["started"].as_u64(), st().lock().unwrap().as_mut()) {
+                s.started = n;
+                s.last_body.clear();
+            }
+            if let Some(f) = ON_COMMAND.get() {
+                f(app, &v["set"]);
+            }
+            let on_change = st().lock().unwrap().as_ref().and_then(|s| s.on_change);
+            if let Some(f) = on_change {
+                f(app);
+            }
+        }
+        return; // publish the new place on the next tick
+    }
+
     // 1. publish my window
     let visible = w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false);
     if let (Some(rect), Some((monitor, _))) = (rect_of(&w), monitor_of(&w)) {
@@ -502,7 +557,7 @@ fn tick(app: &AppHandle) {
             .others
             .iter()
             .filter(|e| e.kind == Kind::Edge)
-            .map(|e| format!("{}:{:?}:{}:{}:{:?}:{:?};", e.app, e.edge, e.popup, e.visible, e.monitor, e.rect))
+            .map(|e| format!("{}:{}:{:?}:{}:{}:{:?}:{:?};", e.app, e.started, e.edge, e.popup, e.visible, e.monitor, e.rect))
             .collect();
         (sig.clone(), sig != s.sig, s.on_change)
     };

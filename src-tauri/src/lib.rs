@@ -187,7 +187,15 @@ fn status() -> Status {
         checked: h.checked,
         checking: h.checking,
         desktop_links: h.prefs.desktop_links,
-        stack: h.prefs.stack.clone(),
+        stack: {
+            // running corner apps in their real order (oldest start = bottom), then the rest
+            let mut run: Vec<&neondock::Entry> = entries.iter().filter(|e| h.prefs.stack.contains(&e.app) && e.edge == Some(neondock::Edge::Corner)).collect();
+            run.sort_by_key(|e| e.started);
+            let mut v: Vec<String> = run.iter().map(|e| e.app.clone()).collect();
+            let rest: Vec<String> = h.prefs.stack.iter().filter(|id| !v.contains(id)).cloned().collect();
+            v.extend(rest);
+            v
+        },
         cap_right: system::neoncap_right(),
         clip_anchor: system::clipboard_anchor(),
     }
@@ -360,46 +368,97 @@ struct Panels {
     stack: Vec<String>,
 }
 
-/// Save panel spots and the stack order, then restart the running panels so they take effect:
-/// the corner apps are started bottom first, each after the one below has placed itself.
+/// Send a live command to a running app through the dock folder and wait (up to 2 s) for it to
+/// pick it up. False when it didn't (an app build from before live commands): the caller restarts it.
+fn send_command(id: &str, cmd: &serde_json::Value) -> bool {
+    let dir = neondock::dir();
+    let (tmp, path) = (dir.join(format!("{id}.cmd.tmp")), dir.join(format!("{id}.cmd")));
+    if std::fs::write(&tmp, cmd.to_string()).is_err() || std::fs::rename(&tmp, &path).is_err() {
+        return false;
+    }
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(100));
+        if !path.exists() {
+            return true;
+        }
+    }
+    let _ = std::fs::remove_file(&path);
+    false
+}
+
+/// Save panel spots and the stack order and move the running panels right away. Settings files
+/// are written too, so apps that aren't running open in the new spot. Apps too old for live
+/// commands are restarted instead (corner apps bottom first).
 fn apply_panels(p: Panels) -> Result<Vec<String>, String> {
     let stack: Vec<String> = p.stack.into_iter().filter(|s| catalog::get(s).is_some_and(|a| a.kind == "corner")).collect();
-    let cap_changed = system::neoncap_right() != p.cap_right;
-    let clip_changed = system::clipboard_anchor() != p.clip_anchor;
     if !["right", "left", "top", "bottom", "float"].contains(&p.clip_anchor.as_str()) {
         return Err("unknown spot".into());
     }
+    let cap_changed = system::neoncap_right() != p.cap_right;
+    let clip_changed = system::clipboard_anchor() != p.clip_anchor;
     system::set_neoncap_right(p.cap_right)?;
     system::set_clipboard_anchor(&p.clip_anchor)?;
-    let order_changed = {
+    {
         let mut h = hub().lock().unwrap();
-        let changed = h.prefs.stack != stack;
         h.prefs.stack = stack.clone();
         save_prefs(&h.prefs);
-        changed
+    }
+    let entries = dock_entries();
+    let running = |id: &str| entries.iter().find(|e| e.app == id);
+    let mut cmds: Vec<(String, serde_json::Value)> = vec![];
+    let mut add = |id: &str, key: &str, val: serde_json::Value| {
+        if let Some(c) = cmds.iter_mut().find(|c| c.0 == id) {
+            if key == "started" { c.1["started"] = val } else { c.1["set"][key] = val }
+        } else {
+            let mut v = serde_json::json!({ "set": {} });
+            if key == "started" { v["started"] = val } else { v["set"][key] = val }
+            cmds.push((id.to_string(), v));
+        }
     };
-    let mut restarted = vec![];
-    // corner stack: restart all running corner apps when the order or NEONCAP's side changed
-    if order_changed || cap_changed {
-        let running: Vec<String> = stack.iter().filter(|id| entry_of(id).is_some()).cloned().collect();
-        for id in &running {
-            stop(id);
-        }
-        for id in &running {
-            if let Some(a) = catalog::get(id) {
-                system::launch(a, &[])?;
-                wait_for_entry(id);
-                restarted.push(a.name.to_string());
-            }
+    if cap_changed && running("neoncap").is_some() {
+        add("neoncap", "dock_right", serde_json::Value::Bool(p.cap_right));
+    }
+    if clip_changed && running("neonclipboard").is_some() {
+        add("neonclipboard", "anchor", serde_json::Value::String(p.clip_anchor.clone()));
+    }
+    // corner stack order: give the running corner apps start stamps in the chosen order
+    let corner: Vec<&neondock::Entry> = stack
+        .iter()
+        .filter(|id| *id != "neoncap" || p.cap_right)
+        .filter_map(|id| running(id))
+        .collect();
+    let mut current: Vec<&neondock::Entry> = corner.clone();
+    current.sort_by_key(|e| e.started);
+    if corner.len() > 1 && corner.iter().map(|e| &e.app).ne(current.iter().map(|e| &e.app)) {
+        let base = current[0].started;
+        for (i, e) in corner.iter().enumerate() {
+            add(&e.app, "started", serde_json::Value::from(base + i as u64));
         }
     }
-    if clip_changed && stop("neonclipboard") {
-        if let Some(a) = catalog::get("neonclipboard") {
+    let mut done = vec![];
+    let mut restart = vec![];
+    for (id, cmd) in &cmds {
+        let name = catalog::get(id).map(|a| a.name).unwrap_or("?");
+        if send_command(id, cmd) {
+            done.push(format!("{name} moved"));
+        } else {
+            restart.push(id.clone());
+        }
+    }
+    // fallback for older app builds: restart them (corner apps in stack order, bottom first)
+    let mut order: Vec<String> = stack.iter().filter(|id| restart.contains(id)).cloned().collect();
+    order.extend(restart.iter().filter(|id| !stack.contains(id)).cloned());
+    for id in &order {
+        stop(id);
+    }
+    for id in &order {
+        if let Some(a) = catalog::get(id) {
             system::launch(a, &[])?;
-            restarted.push(a.name.to_string());
+            wait_for_entry(id);
+            done.push(format!("{} restarted", a.name));
         }
     }
-    Ok(restarted)
+    Ok(done)
 }
 
 #[derive(Serialize)]
@@ -565,7 +624,7 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
-/// `neontools --cli <status|install|uninstall|startup-on|startup-off> [id]`: the same operations
+/// `neontools --cli <status|install|uninstall|startup-on|startup-off> [id]` or `--cli panels <json>`: the same operations
 /// without the window (for testing and scripting).
 pub fn cli(args: &[String]) -> i32 {
     let cmd = args.first().map(String::as_str).unwrap_or("status");
@@ -590,6 +649,22 @@ pub fn cli(args: &[String]) -> i32 {
         "uninstall" => one(&|a| uninstall(a, None)),
         "startup-on" => one(&|a| system::set_startup(a, true)),
         "startup-off" => one(&|a| system::set_startup(a, false)),
+        "panels" => match args.get(1).map(|j| serde_json::from_str::<Panels>(j)) {
+            Some(Ok(p)) => match apply_panels(p) {
+                Ok(done) => {
+                    println!("{}", serde_json::to_string(&done).unwrap_or_default());
+                    0
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    1
+                }
+            },
+            _ => {
+                eprintln!(r#"usage: --cli panels '{{"cap_right":true,"clip_anchor":"right","stack":["neonremember","neoncap"]}}'"#);
+                2
+            }
+        },
         _ => {
             check_releases(true, None);
             println!("{}", serde_json::to_string_pretty(&status()).unwrap_or_default());

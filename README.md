@@ -48,12 +48,12 @@ Apps you installed earlier with their own installers show up as installed too. T
 <p align="center"><sub>Shown with demo data.</sub></p>
 
 - **Screen**: a live map of the Neon apps on the screen NEONTOOLS is on: the corner stack, edge panels, big windows and the free space the big windows may use.
-- **Bottom-right stack**: the order of NEONREMEMBER and NEONCAP in the corner above the taskbar. Use ▲ ▼, then **Apply**. Running panels restart in that order, the first one at the bottom.
+- **Bottom-right stack**: the order of NEONREMEMBER and NEONCAP in the corner above the taskbar. Use ▲ ▼; the first one sits at the bottom.
 - **NEONCAP**: in the corner stack, or on the left edge.
 - **NEONCLIPBOARD**: docked right, left, top or bottom, or free to move.
 - **Windows**: put NEONTASKS, NEONWORKSPACE or NEONDISK on the **left** or **right** half of the free space, or **fill** it. **Side by side** splits the free space between every open big window.
 
-Panels move by restarting (they read their spot when they start), so **Apply** closes and reopens the running ones. Big windows move straight away.
+Every change applies the moment you click it. Running panels move live, with no restart, and panels that aren't running open in their new spot next time. Each panel shows whether it's running. (App builds from before live moves get restarted instead.) Big windows move straight away too.
 
 ## How it works with the apps
 
