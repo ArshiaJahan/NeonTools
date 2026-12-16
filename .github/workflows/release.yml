@@ -1,12 +1,18 @@
-# NEONTOOLS: builds the Windows installer (.exe) and attaches it to the GitHub Release for the tag.
+# NEONTOOLS: builds the Windows installer (.exe) and the macOS disk image (.dmg) and attaches both
+# to the GitHub Release for the tag.
 #
 # Release a new version: bump the version in package.json, src-tauri/Cargo.toml and
 # src-tauri/tauri.conf.json, commit, then
 #   git tag vX.Y.Z && git push origin vX.Y.Z
 #
 # Manual run (Actions › Release › Run workflow):
-#   - with a tag  → (re)build that tag and attach the installer to its release
-#   - without one → build the current branch only (no release), to check the build
+#   - with a tag  → (re)build that tag and attach the installers to its release
+#   - without one → build the current branch only (no release), to check the builds
+#
+# macOS signing + notarization uses these repository secrets:
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
+# Without them the DMG is ad-hoc signed (users must right-click › Open on first launch).
 name: Release
 
 on:
@@ -26,7 +32,21 @@ env:
   TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
 
 jobs:
+  # Both build jobs upload to the same release, so it has to exist before either starts:
+  # creating it from whichever finished first would race.
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the release if it does not exist
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "NEONTOOLS $TAG" --generate-notes --verify-tag
+
   windows:
+    needs: prepare
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,14 +73,12 @@ jobs:
       - name: Build installer
         run: npm run tauri build
 
-      - name: Create the release if needed and attach the installer
+      - name: Attach the installer to the release
         if: env.TAG != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view $env:TAG -R $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -ne 0) { gh release create $env:TAG -R $env:GITHUB_REPOSITORY --title "NEONTOOLS $env:TAG" --generate-notes --verify-tag }
           $exe = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           gh release upload $env:TAG $exe.FullName --clobber -R $env:GITHUB_REPOSITORY
 
@@ -70,3 +88,84 @@ jobs:
         with:
           name: neontools-windows
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
+
+  macos:
+    needs: prepare
+    timeout-minutes: 60
+    runs-on: macos-15 # Apple Silicon (arm64)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG != '' && env.TAG || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # The platform layer is per-OS, so the same tests are worth running on both.
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --lib -- --test-threads=1
+
+      - name: Signing setup (only when secrets are configured)
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          CERT_PW: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          AID: ${{ secrets.APPLE_ID }}
+          APW: ${{ secrets.APPLE_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CERT" ] && [ -n "$IDENTITY" ]; then
+            {
+              echo "APPLE_CERTIFICATE=$CERT"
+              echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PW"
+              echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            } >> "$GITHUB_ENV"
+            echo "Signing with: $IDENTITY"
+            if [ -n "$AID" ] && [ -n "$APW" ] && [ -n "$TEAM" ]; then
+              {
+                echo "APPLE_ID=$AID"
+                echo "APPLE_PASSWORD=$APW"
+                echo "APPLE_TEAM_ID=$TEAM"
+              } >> "$GITHUB_ENV"
+              echo "Notarization: enabled"
+            else
+              echo "::warning::APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID not set: signed but NOT notarized"
+            fi
+          else
+            echo "::warning::Apple signing secrets not set: building an ad-hoc signed DMG"
+          fi
+
+      - name: Build app + DMG
+        run: npm run tauri build
+
+      - name: Check the bundle
+        run: |
+          APP=$(ls -d src-tauri/target/release/bundle/macos/*.app | head -1)
+          codesign -dv --verbose=2 "$APP" 2>&1 | grep -E "Identifier|Authority|Signature|TeamIdentifier" || true
+          plutil -p "$APP/Contents/Info.plist" | grep -E "CFBundleShortVersionString"
+          BIN=$(ls "$APP/Contents/MacOS/" | head -1)
+          echo "binary: $BIN ($(lipo -archs "$APP/Contents/MacOS/$BIN"))"
+
+      - name: Attach the DMG to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" src-tauri/target/release/bundle/dmg/*.dmg --clobber
+
+      - name: Keep the DMG as a build artifact
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: neontools-macos
+          path: src-tauri/target/release/bundle/dmg/*.dmg

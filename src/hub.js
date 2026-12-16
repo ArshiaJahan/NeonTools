@@ -7,6 +7,7 @@ let st = null;            // last status from Rust
 const armed = {};         // id -> timeout for "confirm uninstall"
 let draft = null;         // arrange › panels being edited
 let layout = null;
+let canArrange = true;   // macOS Accessibility permission (always true elsewhere)
 
 // ───────────── helpers ─────────────
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -22,6 +23,13 @@ function ago(t) {
   if (s < 86400) return Math.round(s / 3600) + " h ago";
   return Math.round(s / 86400) + " d ago";
 }
+// Windows starts apps from a Run key and calls it "startup"; macOS uses a login item and
+// calls it "Open at Login" in System Settings. Same switch, different words for it.
+const onMac = () => !!(st && st.mac);
+const startupLabel = () => (onMac() ? "Open at login" : "Start with Windows");
+const startupHint = (inst) => (inst ? (onMac() ? "Open it when you log in" : "Start it when you sign in to Windows") : "Install it first");
+const startupToast = (on) => (onMac() ? (on ? "will open at login" : "won't open at login") : on ? "will start with Windows" : "won't start with Windows");
+
 let toastT;
 function toast(msg, bad = false) {
   const t = $("toast");
@@ -50,6 +58,9 @@ function renderHeader() {
     : `${n} of ${st.apps.length} installed${up ? ` · ${up} update${up > 1 ? "s" : ""} ready` : ""}${st.checked ? ` · checked ${ago(st.checked)}` : ""}`;
   $("refresh").disabled = st.checking;
   $("desktop-links").checked = st.desktop_links;
+  // macOS puts nothing on the desktop, so the installer never makes a shortcut there and
+  // this switch would save a preference that never does anything.
+  $("desktop-links").closest("label").classList.toggle("hidden", onMac());
   const missing = st.apps.filter((a) => !a.installed && a.latest && !a.busy);
   const updates = st.apps.filter((a) => a.update && !a.busy);
   $("install-all").classList.toggle("hidden", missing.length < 2);
@@ -104,7 +115,7 @@ function cardHtml(a) {
       if (a.running) acts += `<button class="btn sm" data-act="close" title="Quit the app">Close</button>`;
       acts += `<button class="btn sm danger ${armed[a.id] ? "armed" : ""}" data-act="uninstall">${armed[a.id] ? "Confirm?" : "Uninstall"}</button>`;
     }
-    acts += `<label class="switch-row" title="${inst ? "Start it when you sign in to Windows" : "Install it first"}"><span class="switch"><input type="checkbox" data-act="startup" ${a.startup ? "checked" : ""} ${inst ? "" : "disabled"} /><i></i></span>Start with Windows</label>`;
+    acts += `<label class="switch-row" title="${esc(startupHint(inst))}"><span class="switch"><input type="checkbox" data-act="startup" ${a.startup ? "checked" : ""} ${inst ? "" : "disabled"} /><i></i></span>${esc(startupLabel())}</label>`;
   }
   const chips = [];
   if (a.running) chips.push(`<span class="chip k-green"><span class="dot k-green"></span> ${a.visible ? "running" : "in tray"}</span>`);
@@ -161,7 +172,7 @@ $("cards").addEventListener("change", async (e) => {
   const id = i.closest(".card").dataset.id;
   try {
     await invoke("set_startup", { id, on: i.checked });
-    toast(`${app(id).name} ${i.checked ? "will start" : "won't start"} with Windows`);
+    toast(`${app(id).name} ${startupToast(i.checked)}`);
   } catch (err) {
     toast(String(err), true);
   }
@@ -218,6 +229,8 @@ async function renderArrange() {
   if (!st) return;
   if (!draft) draft = freshDraft();
   layout = await invoke("get_layout");
+  // macOS won't let one app move another's windows without this; elsewhere it is always true.
+  canArrange = await invoke("arrange_allowed");
   renderScreen();
   renderPanels();
   renderWins();
@@ -331,16 +344,28 @@ function renderWins() {
         : `<button class="btn sm" data-open="1">▸ Open</button>`}
     </div>`;
   }).join("");
-  $("wins").innerHTML = rows || `<div class="w-empty">Install NEONTASKS, NEONWORKSPACE or NEONDISK to arrange big windows.</div>`;
+  const gate = canArrange
+    ? ""
+    : `<div class="w-gate"><span class="grow">NEONTOOLS needs Accessibility permission to move other apps’ windows.</span><button class="btn sm" data-grant="1">Grant…</button></div>`;
+  $("wins").innerHTML = gate + (rows || `<div class="w-empty">Install NEONTASKS, NEONWORKSPACE or NEONDISK to arrange big windows.</div>`);
   const openN = BIG.filter((id) => layout?.entries.find((x) => x.app === id && x.visible)).length;
-  $("tile").disabled = openN < 2;
+  $("tile").disabled = openN < 2 || !canArrange;
   $("tile").title = openN < 2 ? "Open two or more big windows first" : "Put every open big window side by side in the free space";
 }
 
 $("wins").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  const id = b.closest(".w-item").dataset.id;
+  if (b.dataset.grant) {
+    await invoke("request_arrange_permission");
+    // The prompt is answered in System Settings, so poll briefly rather than asking once.
+    for (let i = 0; i < 20 && !(await invoke("arrange_allowed")); i++) await new Promise((r) => setTimeout(r, 1000));
+    renderArrange();
+    return;
+  }
+  const item = b.closest(".w-item");
+  if (!item) return;
+  const id = item.dataset.id;
   try {
     if (b.dataset.open) await invoke("open_app", { id });
     else await invoke("arrange_windows", { mode: b.dataset.mode, ids: [id] });

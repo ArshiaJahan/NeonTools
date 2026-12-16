@@ -38,10 +38,12 @@ pub fn latest(repo: &str) -> Result<Release, String> {
     let v: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
     let tag = v["tag_name"].as_str().unwrap_or_default().to_string();
     let assets = v["assets"].as_array().cloned().unwrap_or_default();
-    let a = assets
-        .iter()
-        .find(|a| a["name"].as_str().is_some_and(|n| n.ends_with("_x64-setup.exe")))
-        .ok_or("this release has no Windows installer")?;
+    // A release carries both platforms' artefacts side by side: take the one for this OS.
+    #[cfg(target_os = "macos")]
+    let (want, missing) = (".dmg", "this release has no macOS disk image");
+    #[cfg(not(target_os = "macos"))]
+    let (want, missing) = ("_x64-setup.exe", "this release has no Windows installer");
+    let a = assets.iter().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(want))).ok_or(missing)?;
     Ok(Release {
         version: tag.trim_start_matches('v').to_string(),
         tag,
