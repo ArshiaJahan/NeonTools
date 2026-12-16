@@ -15,7 +15,7 @@ Windows 10/11.</p>
 2. Open NEONTOOLS. It checks GitHub for the latest release of each Neon app.
 3. Press **Install** on any app. NEONTOOLS downloads it and installs it **silently, right in its own window**: no installer pops up and there's nothing to click through. The app opens when it's done.
 
-<p align="center"><img src="docs/img/neontools-apps.png" alt="The Apps tab: a card per app with Install, Open, Update, Uninstall and Start with Windows" width="980" /></p>
+<p align="center"><img src="docs/img/neontools-apps.png" alt="The Apps tab: a row per app with Install, Open, Update, Uninstall and Start with Windows" width="980" /></p>
 <p align="center"><sub>Shown with demo data.</sub></p>
 
 ## The apps
@@ -31,9 +31,9 @@ Windows 10/11.</p>
 
 ## Apps tab
 
-Each app has a card:
+Each app has its own row, one under the other (the list scrolls if your window is short):
 
-- **Install**: downloads the latest release and installs it in the background, with a progress bar on the card. The download's size and checksum are verified before it runs.
+- **Install**: downloads the latest release and installs it in the background, with a progress bar in its row. The download's size and checksum are verified before it runs.
 - **Open / Show**: starts the app, or brings it to the front if it's already running. A green **running** (or **in tray**) chip shows which apps are open.
 - **Update**: appears when there's a newer version, or a newer build of the same version. A running app is closed for the update and reopened afterwards. **Update all** does every app at once.
 - **Close**: quits a running app.

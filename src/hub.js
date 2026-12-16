@@ -108,18 +108,14 @@ function cardHtml(a) {
   }
   const chips = [];
   if (a.running) chips.push(`<span class="chip k-green"><span class="dot k-green"></span> ${a.visible ? "running" : "in tray"}</span>`);
-  if (a.update && !a.busy) chips.push(`<span class="chip k-amber">update</span>`);
   return `<div class="box card ${inst ? "inst" : ""} ${a.running ? "run" : ""}" data-id="${a.id}">
-    <div class="c-top">
-      <img class="c-icon" src="${icon(a.id)}" alt="" />
-      <div class="grow">
-        <div class="c-name">${esc(a.name)} ${chips.join("")}</div>
-        <div class="c-tag">${esc(a.tagline)}</div>
-      </div>
+    <img class="c-icon" src="${icon(a.id)}" alt="" />
+    <div class="c-info">
+      <div class="c-name">${esc(a.name)} ${chips.join("")}</div>
+      <div class="c-tag" title="${esc(a.tagline)}">${esc(a.tagline)}</div>
+      ${a.busy ? progHtml(a) : `<div class="c-ver">${verHtml(a)}</div>`}
+      ${a.error && !a.busy ? `<div class="c-err">✖ ${esc(a.error)}</div>` : ""}
     </div>
-    <div class="c-ver">${verHtml(a)}</div>
-    ${a.busy ? progHtml(a) : ""}
-    ${a.error && !a.busy ? `<div class="c-err">✖ ${esc(a.error)}</div>` : ""}
     <div class="c-acts">${acts}</div>
   </div>`;
 }
